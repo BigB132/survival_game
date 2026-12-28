@@ -1,6 +1,9 @@
 use bevy::{input::mouse::MouseMotion, prelude::*, window::{CursorGrabMode, CursorOptions, PrimaryWindow}};
 use avian3d::prelude::*;
 
+mod scene;
+use scene::ScenePlugin;
+
 #[derive(Component)]
 struct Player {
     yaw: f32,
@@ -10,7 +13,8 @@ struct Player {
 
 fn main() {
     App::new()
-        .add_plugins((DefaultPlugins, PhysicsPlugins::default()))
+        .add_plugins((DefaultPlugins, PhysicsPlugins::default(), ))
+        .add_plugins(ScenePlugin)
         .add_systems(Startup, (setup_scene, grab_cursor))
         .add_systems(Update, (player_look, player_move, toggle_cursor))
         .run();
@@ -22,22 +26,6 @@ fn setup_scene (
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    // Ground
-    commands.spawn((
-        Mesh3d(meshes.add(Plane3d::default().mesh().size(50.0, 50.0))),
-        MeshMaterial3d(materials.add(Color::srgb(0.25, 0.55, 0.25))),
-        RigidBody::Static,
-        Collider::half_space(Vec3::Y),
-    ));
-
-    // Tree
-    commands.spawn((
-        Mesh3d(meshes.add(Cuboid::new(1.0, 3.0, 1.0))),
-        MeshMaterial3d(materials.add(Color::srgb(0.45, 0.28, 0.12))),
-        Transform::from_xyz(0.0, 1.5, -6.0),
-        RigidBody::Static,
-        Collider::cylinder(0.5, 3.0),
-    ));
 
     // Light
     commands.spawn((
@@ -146,3 +134,4 @@ fn player_move(
         velocity.z = target.z;
     }
 }
+
