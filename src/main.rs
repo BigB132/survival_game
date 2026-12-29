@@ -28,6 +28,12 @@ struct Axe {
     base_rotation: Quat,
 }
 
+#[derive(Component)]
+struct WoodChip {
+    timer: Timer,
+    velocity: Vec3,
+}
+
 fn main() {
     App::new()
         .add_plugins((DefaultPlugins, PhysicsPlugins::default(), ))
@@ -188,11 +194,13 @@ fn chop_tree(
     mut commands: Commands,
     mouse: Res<ButtonInput<MouseButton>>,
     spatial_query: SpatialQuery,
-    mut player_query: Query<(Entity, &mut GlobalTransform), With<Player>>,
+    mut player_query: Query<(Entity, &GlobalTransform), With<Player>>,
     parent_query: Query<&ChildOf>,
-    mut tree_query: Query<(Entity, &mut Tree, &RigidBody, &mut LinearVelocity, &mut AngularVelocity)>,
+    mut tree_query: Query<(Entity, &mut Tree, &GlobalTransform, &mut LinearVelocity, &mut AngularVelocity), Without<Player>>,
     mut axe_query: Query<&mut Axe>,
     cursor_query: Query<&CursorOptions, With<PrimaryWindow>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let Ok(cursor) = cursor_query.single() else { return; };
     if cursor.grab_mode != CursorGrabMode::Locked { return; }
@@ -219,8 +227,31 @@ fn chop_tree(
             .map(|p| p.get())
             .unwrap_or(hit.entity);
 
-        if let Ok((tree_entity, mut tree, mut body, mut linear_vel, mut angular_vel)) = tree_query.get_mut(target_entity) {
+        if let Ok((tree_entity, mut tree, tree_global_tf, mut linear_vel, mut angular_vel)) = tree_query.get_mut(target_entity) {
             tree.hp -= 35.0;
+
+            let hit_pos = ray_origin + *ray_direction * hit.distance;
+            let hit_normal = hit.normal;
+
+            let tree_global_inv = tree_global_tf.affine().inverse();
+            let local_pos = tree_global_inv.transform_point3(hit_pos);
+            let local_normal = tree_global_inv.transform_vector3(hit_normal).normalize_or_zero();
+
+            let local_rot = Quat::from_rotation_arc(Vec3::Z, local_normal);
+
+            let mark_entity = commands.spawn((
+                Mesh3d(meshes.add(Cuboid::new(0.28, 0.08, 0.12))),
+                MeshMaterial3d(materials.add(StandardMaterial {
+                    base_color: Color::srgb(0.50, 0.40, 0.05),
+                    perceptual_roughness: 0.9,
+                    ..default()
+                })),
+                Transform::from_translation(local_pos - local_normal * 0.01)
+                    .with_rotation(local_rot)
+            ))
+            .id();
+
+        commands.entity(target_entity).add_child(mark_entity);
 
             if tree.hp <= 0.0 {
                 commands.entity(tree_entity).insert(RigidBody::Dynamic);
@@ -269,6 +300,7 @@ fn spawn_wood_log(
         Visibility::default(),
         WoodLog,
         RigidBody::Dynamic,
+        LinearVelocity(Vec3::new(0.0, -0.5, 0.0)),
         LinearDamping(2.0),
         AngularDamping(3.0),
     ))

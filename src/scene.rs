@@ -93,7 +93,7 @@ fn spawn_tree(
     ))
     .with_children(|parent| {
         parent.spawn((
-            Collider::cylinder(0.4, 4.0),
+            Collider::cylinder(0.2, 4.0),
             Transform::from_xyz(0.0, 2.0, 0.0)
         ));
         parent.spawn((
