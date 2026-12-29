@@ -1,4 +1,4 @@
-use bevy::{ecs::{relationship::Relationship, system::command}, gltf::gltf::json::{extensions::scene::Scene, mesh}, input::mouse::MouseMotion, prelude::*, window::{CursorGrabMode, CursorOptions, PrimaryWindow}};
+use bevy::{ecs::{relationship::Relationship}, input::mouse::MouseMotion, prelude::*, window::{CursorGrabMode, CursorOptions, PrimaryWindow}};
 use avian3d::prelude::*;
 
 mod scene;
@@ -29,9 +29,8 @@ struct Axe {
 }
 
 #[derive(Component)]
-struct WoodChip {
-    timer: Timer,
-    velocity: Vec3,
+struct  HandLamp {
+    on: bool,
 }
 
 fn main() {
@@ -53,6 +52,12 @@ fn main() {
             animate_axe,
         ))
         .init_resource::<Inventory>()
+        .insert_resource(ClearColor(Color::srgb(0.01, 0.015, 0.03)))
+        .insert_resource(GlobalAmbientLight {
+            color: Color::srgb(0.2, 0.25, 0.4),
+            brightness: 15.0,
+            ..default()
+        })
         .run();
         
 }
@@ -65,8 +70,9 @@ fn setup_scene (
     // Light
     commands.spawn((
         DirectionalLight {
+            color: Color::srgb(0.55, 0.65, 0.9),
             shadow_maps_enabled: true,
-            illuminance: 10_000.0,
+            illuminance: 150.0,
             ..default()
         },
         Transform::from_rotation(Quat::from_euler(EulerRot::XYZ, -0.8, 0.4, 0.0))
@@ -102,8 +108,28 @@ fn setup_scene (
                 swing_timer: Timer::from_seconds(0.25, TimerMode::Once),
                 swinging: false,
                 base_rotation: base_rot,
-            }    
+            }
         ));
+        
+        parent.spawn((
+            PointLight {
+                color: Color::srgb(1.0, 0.78, 0.45),
+                intensity: 15_000.0,
+                range: 18.0,
+                shadow_maps_enabled: true,
+                ..default()
+            },
+            Transform::from_xyz(0.0, 0.0, -0.0)
+        ));
+
+        parent.spawn(
+            DistanceFog {
+                color: Color::srgb(0.01, 0.015, 0.03),
+                falloff: FogFalloff::Exponential { density: 0.06 },
+                ..default()
+            }
+        );
+
     });
 
 }
