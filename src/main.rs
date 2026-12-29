@@ -1,8 +1,10 @@
-use bevy::{input::mouse::MouseMotion, prelude::*, window::{CursorGrabMode, CursorOptions, PrimaryWindow}};
+use bevy::{ecs::relationship::Relationship, input::mouse::MouseMotion, prelude::*, window::{CursorGrabMode, CursorOptions, PrimaryWindow}};
 use avian3d::prelude::*;
 
 mod scene;
 use scene::ScenePlugin;
+
+use crate::scene::Tree;
 
 #[derive(Component)]
 struct Player {
@@ -11,20 +13,29 @@ struct Player {
     speed: f32,
 }
 
+#[derive(Resource, Default)]
+struct Inventory {
+    wood: u32,
+}
+
 fn main() {
     App::new()
         .add_plugins((DefaultPlugins, PhysicsPlugins::default(), ))
         .add_plugins(ScenePlugin)
         .add_systems(Startup, (setup_scene, grab_cursor))
-        .add_systems(Update, (player_look, player_move, toggle_cursor))
+        .add_systems(Update, (
+            player_look,
+            player_move,
+            toggle_cursor,
+            chop_tree,
+        ))
+        .init_resource::<Inventory>()
         .run();
         
 }
 
 fn setup_scene (
     mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
 
     // Light
@@ -135,3 +146,48 @@ fn player_move(
     }
 }
 
+fn chop_tree(
+    mut commands: Commands,
+    mouse: Res<ButtonInput<MouseButton>>,
+    spatial_query: SpatialQuery,
+    mut player_query: Query<(Entity, &mut GlobalTransform), With<Player>>,
+    parent_query: Query<&ChildOf>,
+    mut tree_query: Query<(Entity, &mut Tree, &RigidBody, &mut LinearVelocity, &mut AngularVelocity)>,
+    cursor_query: Query<&CursorOptions, With<PrimaryWindow>>,
+    mut inventory: ResMut<Inventory>,
+) {
+    let Ok(cursor) = cursor_query.single() else { return; };
+    if cursor.grab_mode != CursorGrabMode::Locked { return; }
+
+    if !mouse.just_pressed(MouseButton::Left) { return; }
+    let Ok((player_entity, player_tf)) = player_query.single() else { return; };
+
+    let ray_origin = player_tf.translation();
+    let Ok(ray_direction) = Dir3::new(player_tf.forward().into()) else { return; };
+    let max_reach = 4.0;
+
+    let filter = SpatialQueryFilter::from_excluded_entities([player_entity]);
+
+    if let Some(hit) = spatial_query.cast_ray(ray_origin, ray_direction, max_reach, true, &filter) {
+        let target_entity = parent_query
+            .get(hit.entity)
+            .map(|p| p.get())
+            .unwrap_or(hit.entity);
+
+        if let Ok((tree_entity, mut tree, mut body, mut linear_vel, mut angular_vel)) = tree_query.get_mut(target_entity) {
+                tree.hp -= 35.0;
+
+            info!("DEDUCT HP");
+
+            if tree.hp <= 0.0 {
+                info!("BAUM FÄLLT!!!");
+                inventory.wood += 3;
+                commands.entity(tree_entity).insert(RigidBody::Dynamic);
+                let fall_dir = Vec3::new(ray_direction.x, 0.0, ray_direction.z).normalize_or_zero();
+                let tilt_axis = Vec3::Y.cross(fall_dir).normalize_or_zero();
+                linear_vel.0 = fall_dir * 0.8;
+                angular_vel.0 = tilt_axis * -2.5;
+            }
+        }
+    }
+}

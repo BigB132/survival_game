@@ -5,8 +5,8 @@ use bevy::{ecs::system::entity_command::clear, prelude::*};
 use rand::{rng, random_range};
 
 #[derive(Component)]
-struct Tree {
-    hp: f32,
+pub struct Tree {
+    pub hp: f32,
 }
 
 pub struct ScenePlugin;
@@ -37,7 +37,7 @@ fn spawn_forest(
 
     let tree_count = 50;
     let map_half_size = 22.0;
-    let min_tree_distance = 3.0;
+    let min_tree_distance = 5.0;
     let clearing_radius = 4.0;
 
     let mut positions: Vec<Vec2> = Vec::with_capacity(tree_count);
@@ -82,9 +82,12 @@ fn spawn_tree(
         Visibility::default(),
         Tree { hp: 100.0 },
         RigidBody::Static,
-        Collider::cylinder(0.4, 4.0),
     ))
     .with_children(|parent| {
+        parent.spawn((
+            Collider::cylinder(0.4, 4.0),
+            Transform::from_xyz(0.0, 2.0, 0.0)
+        ));
         parent.spawn((
             WorldAssetRoot(asset_server.load("models/pine_tree.glb#Scene0")),
             Transform::from_scale(Vec3::splat(scale)),
