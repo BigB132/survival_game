@@ -4,6 +4,9 @@ use avian3d::prelude::*;
 mod scene;
 use scene::ScenePlugin;
 
+mod ui;
+use ui::UIPlugin;
+
 use crate::scene::{FallingTree, Tree, WoodLog};
 
 #[derive(Component)]
@@ -18,10 +21,20 @@ struct Inventory {
     wood: u32,
 }
 
+#[derive(Component)]
+struct Axe {
+    swing_timer: Timer,
+    swinging: bool,
+    base_rotation: Quat,
+}
+
 fn main() {
     App::new()
         .add_plugins((DefaultPlugins, PhysicsPlugins::default(), ))
-        .add_plugins(ScenePlugin)
+        .add_plugins((
+            ScenePlugin,
+            UIPlugin,
+        ))
         .add_systems(Startup, (setup_scene, grab_cursor))
         .add_systems(Update, (
             player_look,
@@ -30,6 +43,8 @@ fn main() {
             chop_tree,
             handle_falling_trees,
             make_sure_wood_doesnt_roll_away,
+            pickup_wood_logs,
+            animate_axe,
         ))
         .init_resource::<Inventory>()
         .run();
@@ -38,6 +53,7 @@ fn main() {
 
 fn setup_scene (
     mut commands: Commands,
+    asset_server: Res<AssetServer>,
 ) {
 
     // Light
@@ -62,7 +78,27 @@ fn setup_scene (
         RigidBody::Dynamic,
         Collider::capsule(0.4, 1.0),
         LockedAxes::ROTATION_LOCKED,
-    ));
+    ))
+    .with_children(|parent| {
+        let base_rot = Quat::from_euler(
+            EulerRot::XYZ,
+            180.0_f32.to_radians(),
+            0.0_f32.to_radians(),
+            90.0_f32.to_radians()
+        );
+
+        parent.spawn((
+            WorldAssetRoot(asset_server.load("models/axe.glb#Scene0")),
+            Transform::from_xyz(0.45, -0.35, -0.7)
+                .with_rotation(base_rot)
+                .with_scale(Vec3::splat(0.5)),
+            Axe {
+                swing_timer: Timer::from_seconds(0.25, TimerMode::Once),
+                swinging: false,
+                base_rotation: base_rot,
+            }    
+        ));
+    });
 
 }
 
@@ -155,14 +191,21 @@ fn chop_tree(
     mut player_query: Query<(Entity, &mut GlobalTransform), With<Player>>,
     parent_query: Query<&ChildOf>,
     mut tree_query: Query<(Entity, &mut Tree, &RigidBody, &mut LinearVelocity, &mut AngularVelocity)>,
+    mut axe_query: Query<&mut Axe>,
     cursor_query: Query<&CursorOptions, With<PrimaryWindow>>,
-    mut inventory: ResMut<Inventory>,
 ) {
     let Ok(cursor) = cursor_query.single() else { return; };
     if cursor.grab_mode != CursorGrabMode::Locked { return; }
 
     if !mouse.just_pressed(MouseButton::Left) { return; }
     let Ok((player_entity, player_tf)) = player_query.single() else { return; };
+
+    if let Ok(mut axe) = axe_query.single_mut() {
+        if !axe.swinging {
+            axe.swinging = true;
+            axe.swing_timer.reset();
+        }
+    }
 
     let ray_origin = player_tf.translation();
     let Ok(ray_direction) = Dir3::new(player_tf.forward().into()) else { return; };
@@ -250,6 +293,45 @@ fn make_sure_wood_doesnt_roll_away (
 
         if lin_vel.0.length() < 0.05 && ang_vel.0.length() < 0.05 {
             commands.entity(entity).insert(RigidBody::Static);
+        }
+    }
+}
+
+fn pickup_wood_logs(
+    mut commands: Commands,
+    mouse: Res<ButtonInput<MouseButton>>,
+    player_query: Query<&Transform, With<Player>>,
+    log_query: Query<(Entity, &Transform), With<WoodLog>>,
+    mut inventory: ResMut<Inventory>,
+) {
+    let Ok(player_tf) = player_query.single() else { return; };
+
+    if !mouse.just_pressed(MouseButton::Left) { return; }
+    
+    for (log_entity, log_tf) in &log_query {
+        if player_tf.translation.distance(log_tf.translation) < 4.0 {
+            inventory.wood += 1;
+            commands.entity(log_entity).despawn();
+        }
+    }
+}
+
+fn animate_axe (
+    time: Res<Time>,
+    mut axe_query: Query<(&mut Transform, &mut Axe)>
+) {
+    for (mut transform, mut axe) in &mut axe_query {
+        if !axe.swinging { continue; }
+
+        axe.swing_timer.tick(time.delta());
+        let progress = axe.swing_timer.fraction();
+
+        let swing_angle = (progress * std::f32::consts::PI).sin() * 1.1;
+        transform.rotation = axe.base_rotation * Quat::from_rotation_z(-swing_angle);
+
+        if axe.swing_timer.just_finished() {
+            axe.swinging = false;
+            transform.rotation = axe.base_rotation;
         }
     }
 }
