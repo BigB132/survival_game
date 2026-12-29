@@ -9,6 +9,14 @@ pub struct Tree {
     pub hp: f32,
 }
 
+#[derive(Component)]
+pub struct FallingTree {
+    pub timer: Timer,
+}
+
+#[derive(Component)]
+pub struct WoodLog;
+
 pub struct ScenePlugin;
 
 impl Plugin for ScenePlugin {
