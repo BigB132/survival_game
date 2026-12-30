@@ -110,7 +110,7 @@ fn setup_scene (
                 base_rotation: base_rot,
             }
         ));
-        
+
         parent.spawn((
             PointLight {
                 color: Color::srgb(1.0, 0.78, 0.45),
