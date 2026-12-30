@@ -36,6 +36,21 @@ struct  Torch {
     base_intensity: f32,
 }
 
+#[derive(Resource)]
+struct PlayerWarmth {
+    current: f32,
+    max: f32,
+}
+
+impl Default for PlayerWarmth {
+    fn default() -> Self {
+        Self {
+            current: 100.0,
+            max: 100.0,
+        }
+    }
+}
+
 fn main() {
     App::new()
         .add_plugins((DefaultPlugins, PhysicsPlugins::default(), ))
@@ -51,8 +66,10 @@ fn main() {
             animate_axe,
             update_torch,
             relight_torch_at_campfire,
+            update_warmth,
         ))
         .init_resource::<Inventory>()
+        .init_resource::<PlayerWarmth>()
         .insert_resource(ClearColor(Color::srgb(0.01, 0.015, 0.03)))
         .insert_resource(GlobalAmbientLight {
             color: Color::srgb(0.2, 0.25, 0.4),
@@ -297,5 +314,33 @@ fn relight_torch_at_campfire(
     for mut torch in &mut torch_query {
         torch.burn_time = torch.max_burn_time;
         torch.is_lit = true;
+    }
+}
+
+fn update_warmth(
+    time: Res<Time>,
+    mut warmth: ResMut<PlayerWarmth>,
+    player_query: Query<&Transform, With<Player>>,
+    campfire_query: Query<(&Transform, &Campfire)>,
+    torch_query: Query<&Torch>,
+) {
+    let Ok(player_tf) = player_query.single() else { return; };
+    let dt = time.delta_secs();
+    let near_fire = campfire_query.iter().any(| (fire_tf, campfire) | {
+        player_tf.translation.distance(fire_tf.translation) < campfire.warm_radius
+    });
+
+    let torch_lit = torch_query.iter().any(|torch| torch.is_lit);
+
+    if near_fire {
+        warmth.current = (warmth.current + 2.0 * dt).min(warmth.max);
+    } else if torch_lit {
+        warmth.current = (warmth.current + 2.0 * dt).max(warmth.max);
+    } else {
+        warmth.current = (warmth.current - 12.0 * dt).max(0.0);
+    }
+
+    if warmth.current <= 0.0 {
+        info!("YOU FROZE");
     }
 }
