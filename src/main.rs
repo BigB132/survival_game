@@ -7,7 +7,7 @@ use scene::ScenePlugin;
 mod ui;
 use ui::UIPlugin;
 
-use crate::scene::{Campfire};
+use crate::{scene::Campfire, ui::UpgradeMenuState};
 
 #[derive(Component)]
 struct Player {
@@ -178,8 +178,10 @@ fn grab_cursor(
 fn toggle_cursor(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
+    menu_state: Res<UpgradeMenuState>,
     mut cursor_query: Query<&mut CursorOptions, With<PrimaryWindow>>,
 ) {
+    if menu_state.open { return; }
     let Ok(mut cursor) = cursor_query.single_mut() else {
         return;
     };
@@ -339,7 +341,7 @@ fn update_warmth(
     } else {
         warmth.current = (warmth.current - 12.0 * dt).max(0.0);
     }
-
+    
     if warmth.current <= 0.0 {
         info!("YOU FROZE");
     }

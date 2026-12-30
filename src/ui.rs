@@ -1,6 +1,6 @@
-use bevy::prelude::*;
+use bevy::{prelude::*, ui_widgets::Button, window::{CursorOptions, PrimaryWindow}};
 
-use crate::{Inventory, PlayerWarmth, Torch};
+use crate::{Inventory, Player, PlayerWarmth, Torch, scene::Campfire};
 
 #[derive(Component)]
 pub struct WoodCountText;
@@ -17,119 +17,212 @@ impl Plugin for UIPlugin {
     fn build(&self, app: &mut App) {
         app
             .add_systems(Startup, setup_ui)
+            .init_resource::<UpgradeMenuState>()
             .add_systems(Update, (
                 update_wood_ui,
-                update_status_bars
+                update_status_bars,
+                toggle_upgrade_menu,
+                handle_upgrade_buttons
             ));
     }
 }
+
+#[derive(Resource, Default)]
+pub struct UpgradeMenuState {
+    pub open: bool,
+    pub torch_level: u32,
+}
+
+#[derive(Component)]
+pub struct UpgradeMenuRoot;
+
+#[derive(Component)]
+pub struct UpgradeTorchButton;
+
+#[derive(Component)]
+pub struct UpgradeTorchText;
 
 fn setup_ui (
     mut commands: Commands,
 ) {  
 
     // crosshair
-    commands.spawn(
+    commands.spawn((
         Node {
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
             ..default()
-        })
+        },
+        Pickable::IGNORE,
+    ))
+    .with_children(|parent| {
+        parent.spawn((
+            Node {
+                width: Val::Px(6.0),
+                height: Val::Px(6.0),
+                border_radius: BorderRadius::all(Val::Percent(50.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.75))
+        ));
+    });
+
+    commands.spawn( 
+        Node {
+            position_type: PositionType::Absolute,
+            top: Val::Px(20.0),
+            left: Val::Px(20.0),
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(8.0),
+            ..default()
+        }
+    )
+    .with_children(|root| {
+        // WODD COUNTER
+        root.spawn((
+            Node {
+                padding: UiRect::axes(Val::Px(14.0),Val::Px(8.0)),
+                border_radius: BorderRadius::all(Val::Px(8.0)),
+                align_items: AlignItems::Center,
+                align_self: AlignSelf::FlexStart,
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.08, 0.08, 0.08, 0.7)),
+        ))
         .with_children(|parent| {
             parent.spawn((
-                Node {
-                    width: Val::Px(6.0),
-                    height: Val::Px(6.0),
-                    border_radius: BorderRadius::all(Val::Percent(50.0)),
+                Text::new("Wood: 0"),
+                TextFont {
+                    font_size: FontSize::Px(20.0),
                     ..default()
                 },
-                BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.75))
+                TextColor(Color::srgb(0.95, 0.92, 0.85)),
+                WoodCountText,
             ));
         });
 
-        commands.spawn( 
+        // TORCH DURATION BAR
+        root.spawn((
             Node {
-                position_type: PositionType::Absolute,
-                top: Val::Px(20.0),
-                left: Val::Px(20.0),
-                flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(8.0),
+                width: Val::Px(180.0),
+                height: Val::Px(10.0),
+                border_radius: BorderRadius::all(Val::Px(5.0)),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.08, 0.08, 0.08, 0.7))
+        ))
+        .with_children(|bar| {
+            bar.spawn((
+                Node {
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    ..default()
+                },
+                BackgroundColor(Color::srgb(1.0, 0.62, 0.15)),
+                TorchBarFill,
+            ));
+        });
+
+        // WARMTH BAR
+        root.spawn(
+            Node {
+                width: Val::Px(180.0),
+                height: Val::Px(10.0),
+                border_radius: BorderRadius::all(Val::Px(5.0)),
+                overflow: Overflow::clip(),
                 ..default()
             }
         )
-        .with_children(|root| {
-            // WODD COUNTER
-            root.spawn((
+        .with_children(|bar| {
+            bar.spawn((
                 Node {
-                    padding: UiRect::axes(Val::Px(14.0),Val::Px(8.0)),
-                    border_radius: BorderRadius::all(Val::Px(8.0)),
-                    align_items: AlignItems::Center,
-                    align_self: AlignSelf::FlexStart,
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
                     ..default()
                 },
-                BackgroundColor(Color::srgba(0.08, 0.08, 0.08, 0.7)),
+                BackgroundColor(Color::srgb(0.9, 0.3, 0.25)),
+                WarmthBarFill,
+            ));
+        });
+    });
+
+    // UPGRADE UI
+    commands.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            width: Val::Percent(100.0),
+            height: Val::Percent(100.0),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            ..default()
+        },
+        GlobalZIndex(10),
+        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
+        Visibility::Hidden,
+        UpgradeMenuRoot,
+    ))
+    .with_children(|overlay| {
+        overlay.spawn((
+            Node {
+                width: Val::Px(320.0),
+                padding: UiRect::all(Val::Px(20.0)),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(14.0),
+                border_radius: BorderRadius::all(Val::Px(12.0)),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.1, 0.09, 0.08, 0.95)),
+        ))
+        .with_children(|panel| {
+            panel.spawn((
+                Text::new("Campfire Upgrades"),
+                TextFont {
+                    font_size: FontSize::Px(22.0),
+                    ..default()
+                },
+                TextColor(Color::srgb(1.0, 0., 0.4)),
+            ));
+
+            panel.spawn((
+                Button,
+                Interaction::default(),
+                Node {
+                    width: Val::Percent(100.0),
+                    padding: UiRect::axes(Val::Px(16.0), Val::Px(12.0)),
+                    border_radius: BorderRadius::all(Val::Px(8.0)),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                BackgroundColor(Color::srgb(0.28, 0.22, 0.16)),
+                UpgradeTorchButton,
             ))
-            .with_children(|parent| {
-                parent.spawn((
-                    Text::new("Wood: 0"),
+            .with_children(|btn| {
+                btn.spawn((
+                    Text::new("Lv. 1 -> Lv. 2 | 5 Wood"),
                     TextFont {
-                        font_size: FontSize::Px(20.0),
+                        font_size: FontSize::Px(16.0),
                         ..default()
                     },
                     TextColor(Color::srgb(0.95, 0.92, 0.85)),
-                    WoodCountText,
+                    UpgradeTorchText,
                 ));
             });
 
-            // TORCH DURATION BAR
-            root.spawn((
-                Node {
-                    width: Val::Px(180.0),
-                    height: Val::Px(10.0),
-                    border_radius: BorderRadius::all(Val::Px(5.0)),
-                    overflow: Overflow::clip(),
+            panel.spawn((
+                Text::new("Press [F] or [ESC] to close"),
+                TextFont {
+                    font_size: FontSize::Px(13.0),
                     ..default()
                 },
-                BackgroundColor(Color::srgba(0.08, 0.08, 0.08, 0.7))
-            ))
-            .with_children(|bar| {
-                bar.spawn((
-                    Node {
-                        width: Val::Percent(100.0),
-                        height: Val::Percent(100.0),
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgb(1.0, 0.62, 0.15)),
-                    TorchBarFill,
-                ));
-            });
-
-            // WARMTH BAR
-            root.spawn(
-                Node {
-                    width: Val::Px(180.0),
-                    height: Val::Px(10.0),
-                    border_radius: BorderRadius::all(Val::Px(5.0)),
-                    overflow: Overflow::clip(),
-                    ..default()
-                }
-            )
-            .with_children(|bar| {
-                bar.spawn((
-                    Node {
-                        width: Val::Percent(100.0),
-                        height: Val::Percent(100.0),
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgb(0.9, 0.3, 0.25)),
-                    WarmthBarFill,
-                ));
-            });
+                TextColor(Color::srgba(0.8, 0.8, 0.8, 0.6))
+            ));
         });
-
-
+    });
 
 }
 
@@ -162,6 +255,98 @@ fn update_status_bars(
             Color::srgb(0.25, 0.7, 1.0)
         } else {
             Color::srgb(0.9, 0.3, 0.25)
+        }
+    }
+}
+
+fn toggle_upgrade_menu(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut menu_state: ResMut<UpgradeMenuState>,
+    player_query: Query<&Transform, With<Player>>,
+    campfire_query: Query<&Transform, With<Campfire>>, 
+    mut menu_query: Query<&mut Visibility, With<UpgradeMenuRoot>>,
+    mut cursor_query: Query<&mut CursorOptions, With<PrimaryWindow>>,
+) {
+    let Ok(mut menu_vis) = menu_query.single_mut() else { return; };
+    let Ok(mut cursor) = cursor_query.single_mut() else { return; };
+
+        if keys.just_pressed(KeyCode::Escape) && menu_state.open {
+            menu_state.open = false;
+            *menu_vis = Visibility::Hidden;
+            cursor.visible = false;
+            cursor.grab_mode = bevy::window::CursorGrabMode::Locked;
+            return;
+        }
+
+        if !keys.just_pressed(KeyCode::KeyF) { return; }
+
+        let Ok(player_tf) = player_query.single() else { return; };
+        let near_fire = campfire_query.iter().any(|fire_tf| player_tf.translation.distance(fire_tf.translation) < 3.5);
+
+        if !menu_state.open && !near_fire { return; };
+
+        menu_state.open = !menu_state.open;
+
+        if menu_state.open {
+            *menu_vis = Visibility::Visible;
+            cursor.visible = true;
+            cursor.grab_mode =    bevy::window::CursorGrabMode::None;
+        } else {
+            *menu_vis = Visibility::Hidden;
+            cursor.visible = false;
+            cursor.grab_mode = bevy::window::CursorGrabMode::Locked;
+        }
+}
+
+fn handle_upgrade_buttons(
+    mut interaction_query: Query<(&Interaction, &mut BackgroundColor), (Changed<Interaction>, With<UpgradeTorchButton>)>,
+    mut inventory: ResMut<Inventory>,
+    mut menu_state: ResMut<UpgradeMenuState>,
+    mut torch_query: Query<(&mut Torch, &mut PointLight)>,
+    mut text_query: Query<&mut Text, With<UpgradeTorchText>>,
+) {
+    let current_level = menu_state.torch_level.max(1);
+    let cost = current_level * 5;
+
+    
+    for (interaction, mut bg_color) in &mut interaction_query {
+        info!("Hello");
+        match *interaction {
+            Interaction::Hovered => {
+                bg_color.0 = Color::srgb(0.42, 0.32, 0.22);
+            }
+            Interaction::None => {
+                bg_color.0 = Color::srgb(0.28, 0.22, 0.16);
+            }
+            Interaction::Pressed => {
+                if inventory.wood < cost {
+                    info!("Not enough wood!");
+                    bg_color.0 = Color::srgb(0.55, 0.18, 0.18);
+                    continue;
+                }
+
+                inventory.wood -= cost;
+                menu_state.torch_level = current_level + 1;
+
+                for (mut torch, mut light) in &mut torch_query {
+                    torch.max_burn_time += 15.0;
+                    torch.burn_time = torch.max_burn_time;
+                    torch.is_lit = true;
+                    torch.base_intensity += 5_000.0;
+                    light.range += 4.0;
+                }
+
+                if let Ok(mut text) = text_query.single_mut() {
+                    let next_level = menu_state.torch_level;
+                    let next_cost = next_level * 5;
+                    **text = format!(
+                        "Upgrade Torch (Lv.{} -> Lv.{}) | {} Wood",
+                        next_level,
+                        next_level + 1,
+                        next_cost,
+                    );
+                }
+            }
         }
     }
 }

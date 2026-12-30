@@ -4,7 +4,7 @@ use avian3d::prelude::*;
 use bevy::{ecs::{relationship::Relationship}, prelude::*, window::{CursorGrabMode, CursorOptions, PrimaryWindow}};
 use rand::{random_bool, random_range};
 
-use crate::{Axe, Inventory, Player, Torch};
+use crate::{Axe, Inventory, Player, Torch, ui::UpgradeMenuState};
 
 #[derive(Component)]
 pub struct Tree {
@@ -152,7 +152,9 @@ fn chop_tree(
     cursor_query: Query<&CursorOptions, With<PrimaryWindow>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    menu_state: Res<UpgradeMenuState>,
 ) {
+    if menu_state.open { return; }
     let Ok(cursor) = cursor_query.single() else { return; };
     if cursor.grab_mode != CursorGrabMode::Locked { return; }
 
