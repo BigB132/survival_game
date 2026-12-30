@@ -4,6 +4,8 @@ use avian3d::prelude::*;
 use bevy::{gltf::gltf::json::{extensions::material::Transmission, material}, prelude::*, state::commands};
 use rand::{random_bool, random_range, rng};
 
+use crate::Torch;
+
 #[derive(Component)]
 pub struct Tree {
     pub hp: f32,
@@ -206,7 +208,7 @@ fn spawn_flame_particles(
     time: Res<Time>,
     mut assets: ResMut<FlameAssets>,
     campfire_query: Query<&GlobalTransform, With<Campfire>>,
-    // torch_query: Query<(&GlobalTransform, &Torch)>,
+    torch_query: Query<(&GlobalTransform, &Torch)>,
 ) {
     assets.spawn_timer.tick(time.delta());
     if !assets.spawn_timer.just_finished() { return; };
@@ -214,6 +216,13 @@ fn spawn_flame_particles(
     for fire_tf in &campfire_query {
         let base_pos = fire_tf.translation() + Vec3::new(0.0, 0.45, 0.0);
         spawn_single_particle(&mut commands, &assets, base_pos, 0.28, 0.22, 1.4);
+    }
+
+    for (torch_tf, torch) in &torch_query {
+        if !torch.is_lit { continue; }
+
+        let base_pos = torch_tf.translation() + Vec3::new(0.0, -0.25, 0.0);
+        spawn_single_particle(&mut commands, &assets, base_pos, 0.06, 0.07, 0.75);
     }
 }
 

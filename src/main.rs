@@ -7,7 +7,7 @@ use scene::ScenePlugin;
 mod ui;
 use ui::UIPlugin;
 
-use crate::scene::{FallingTree, Tree, WoodLog};
+use crate::scene::{Campfire, FallingTree, Tree, WoodLog};
 
 #[derive(Component)]
 struct Player {
@@ -29,8 +29,11 @@ struct Axe {
 }
 
 #[derive(Component)]
-struct  HandLamp {
-    on: bool,
+struct  Torch {
+    burn_time: f32,    
+    max_burn_time: f32,
+    is_lit: bool,
+    base_intensity: f32,
 }
 
 fn main() {
@@ -50,6 +53,8 @@ fn main() {
             make_sure_wood_doesnt_roll_away,
             pickup_wood_logs,
             animate_axe,
+            update_torch,
+            relight_torch_at_campfire,
         ))
         .init_resource::<Inventory>()
         .insert_resource(ClearColor(Color::srgb(0.01, 0.015, 0.03)))
@@ -112,15 +117,29 @@ fn setup_scene (
         ));
 
         parent.spawn((
-            PointLight {
-                color: Color::srgb(1.0, 0.78, 0.45),
-                intensity: 15_000.0,
-                range: 18.0,
-                shadow_maps_enabled: true,
-                ..default()
-            },
-            Transform::from_xyz(0.0, 0.0, -0.0)
-        ));
+            WorldAssetRoot(asset_server.load("models/torch.glb#Scene0")),
+            Transform::from_xyz(-0.45, -0.35, -0.7)
+                .with_scale(Vec3::splat(0.35)),
+        ))
+        .with_children(|torch| {
+            torch.spawn((
+                PointLight {
+                    color: Color::srgb(1.0, 0.78, 0.45),
+                    intensity: 15_000.0,
+                    range: 18.0,
+                    shadow_maps_enabled: true,
+                    ..default()
+                },
+                Transform::from_xyz(0.0, 2.0, -0.0),
+                Torch {
+                    burn_time: 25.0,
+                    max_burn_time: 25.0,
+                    is_lit: true,
+                    base_intensity: 15_000.0,
+                }
+            ));
+        });
+
 
         parent.spawn(
             DistanceFog {
@@ -391,5 +410,54 @@ fn animate_axe (
             axe.swinging = false;
             transform.rotation = axe.base_rotation;
         }
+    }
+}
+
+fn update_torch(
+    time: Res<Time>,
+    mut torch_query: Query<(&mut Torch, &mut PointLight)>
+) {
+    let elapsed = time.elapsed_secs();
+
+    for (mut torch, mut light) in &mut torch_query {
+        if !torch.is_lit {
+            light.intensity = 0.0;
+            continue;
+        }
+
+        torch.burn_time -= time.delta_secs();
+
+        if torch.burn_time <= 0.0 {
+            torch.burn_time = 0.0;
+            torch.is_lit = false;
+            light.intensity = 0.0;
+        }
+
+        if torch.burn_time < 5.0 {
+            let fade = torch.burn_time / 5.0 ;
+            let flicker = 0.8 + (elapsed * 18.0).sin() * 0.2;
+            light.intensity = torch.base_intensity * fade * flicker;
+        } else {
+            let flicker = 0.94 + (elapsed * 9.0).sin() * 0.06;
+            light.intensity = torch.base_intensity * flicker;
+        }
+    }
+}
+
+fn relight_torch_at_campfire(
+    keys: Res<ButtonInput<KeyCode>>,
+    player_query: Query<&Transform, With<Player>>,
+    campfire_query: Query<&Transform, With<Campfire>>,
+    mut torch_query: Query<&mut Torch>,
+) {
+    if !keys.just_pressed(KeyCode::KeyE) { return; }
+
+    let Ok(player_tf) = player_query.single() else { return; };
+    let near_fire = campfire_query.iter().any(|fire_tf| player_tf.translation.distance(fire_tf.translation) < 3.5);
+
+    if !near_fire { return; }
+    for mut torch in &mut torch_query {
+        torch.burn_time = torch.max_burn_time;
+        torch.is_lit = true;
     }
 }

@@ -4,3 +4,4 @@ Pine Tree: https://sketchfab.com/3d-models/pine-tree-e52769d653cd4e52a4acff30419
 Logs: https://sketchfab.com/3d-models/log-pile-c2052f1c6dc54fc9ad964073edfd06ce
 Axe: https://sketchfab.com/3d-models/axe-5038f07f634345f5ac9bfa74fb821c97
 Campfire: https://sketchfab.com/3d-models/campfire-wood-survival-warm-and-light-efd0ac8c5cca46bfaae91b3851b9c75f
+Torch: https://sketchfab.com/3d-models/torch-simple-305bfb6ea73148a3bcc6e01a046596b8
