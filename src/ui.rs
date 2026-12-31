@@ -1,9 +1,17 @@
-use bevy::{prelude::*, ui_widgets::Button, window::{CursorOptions, PrimaryWindow}};
+use avian3d::{collision::collider::Collider, dynamics::rigid_body::RigidBody};
+use bevy::{log::tracing_subscriber::filter::combinator, prelude::*, ui_widgets::Button, window::{CursorOptions, PrimaryWindow}};
 
-use crate::{Inventory, Player, PlayerWarmth, Torch, scene::Campfire};
+use crate::{Inventory, Player, PlayerWarmth, Torch, scene::{Campfire, StandingTorch}};
 
 #[derive(Component)]
 pub struct WoodCountText;
+
+#[derive(Component)]
+pub struct CraftTorchButton;
+
+#[derive(Component)]
+pub struct TorchCountText;
+
 
 #[derive(Component)]
 pub struct TorchBarFill;
@@ -22,7 +30,9 @@ impl Plugin for UIPlugin {
                 update_wood_ui,
                 update_status_bars,
                 toggle_upgrade_menu,
-                handle_upgrade_buttons
+                handle_upgrade_button,
+                handle_craft_lantern_button,
+                place_lantern
             ));
     }
 }
@@ -178,6 +188,7 @@ fn setup_ui (
             BackgroundColor(Color::srgba(0.1, 0.09, 0.08, 0.95)),
         ))
         .with_children(|panel| {
+            // HEADER
             panel.spawn((
                 Text::new("Campfire Upgrades"),
                 TextFont {
@@ -187,6 +198,7 @@ fn setup_ui (
                 TextColor(Color::srgb(1.0, 0., 0.4)),
             ));
 
+            // UPGRADE TORCH BUTTON
             panel.spawn((
                 Button,
                 Interaction::default(),
@@ -213,6 +225,32 @@ fn setup_ui (
                 ));
             });
 
+            // BUY TORCH BUTTON
+            panel.spawn((
+                Button,
+                Interaction::default(),
+                Node {
+                    width: Val::Percent(100.0),
+                    padding: UiRect::axes(Val::Px(16.0), Val::Px(12.0)),
+                    border_radius: BorderRadius::all(Val::Px(8.0)),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                BackgroundColor(Color::srgb(0.28, 0.22, 0.16)),
+                CraftTorchButton,
+            ))
+            .with_children(|btn| {
+                btn.spawn((
+                    Text::new("Craft Standing Torch | 3 Wood"),
+                    TextFont {
+                        font_size: FontSize::Px(16.0),
+                        ..default()
+                    },
+                    TextColor(Color::srgb(0.95, 0.92, 0.85))
+                ));
+            });
+
             panel.spawn((
                 Text::new("Press [F] or [ESC] to close"),
                 TextFont {
@@ -221,6 +259,8 @@ fn setup_ui (
                 },
                 TextColor(Color::srgba(0.8, 0.8, 0.8, 0.6))
             ));
+
+
         });
     });
 
@@ -298,7 +338,7 @@ fn toggle_upgrade_menu(
         }
 }
 
-fn handle_upgrade_buttons(
+fn handle_upgrade_button(
     mut interaction_query: Query<(&Interaction, &mut BackgroundColor), (Changed<Interaction>, With<UpgradeTorchButton>)>,
     mut inventory: ResMut<Inventory>,
     mut menu_state: ResMut<UpgradeMenuState>,
@@ -349,4 +389,87 @@ fn handle_upgrade_buttons(
             }
         }
     }
+}
+
+fn handle_craft_lantern_button(
+    mut interaction_query: Query<(&Interaction, &mut BackgroundColor), (Changed<Interaction>, With<CraftTorchButton>)>,
+    mut inventory: ResMut<Inventory>,
+) {
+    let cost = 3;
+
+    for (interaction, mut bg_color) in &mut interaction_query {
+        match *interaction {
+            Interaction::Hovered => {
+                bg_color.0 = Color::srgb(0.42, 0.32, 0.22);
+            }
+            Interaction::None => {
+                bg_color.0 = Color::srgb(0.28, 0.22, 0.16);
+            }
+            Interaction::Pressed => {
+                if inventory.wood < cost {
+                    info!("Insufficent wood");
+                    bg_color.0 = Color::srgb(0.55, 0.18, 0.18);
+                    continue;
+                }
+
+                inventory.wood -= cost;
+                inventory.torches += 1;
+                bg_color.0 = Color::srgb(0.25, 0.5, 0.28);
+            }
+        }
+    }
+}
+
+fn place_lantern(
+    mut commands: Commands,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut inventory: ResMut<Inventory>,
+    menu_state: Res<UpgradeMenuState>,
+    player_query: Query<&Transform, With<Player>>,
+    asset_server: Res<AssetServer>,
+) {
+    if menu_state.open || !keys.just_pressed(KeyCode::KeyB) { return; };
+
+    if inventory.torches == 0 {
+        info!("No torches!");
+        return;
+    } 
+
+    let Ok(player_tf) = player_query.single() else { return; };
+
+    let forward = player_tf.forward();
+    let flat_forward = Vec3::new(forward.x, 0.0, forward.z).normalize_or_zero();
+    let spawn_pos = Vec3::new(
+        player_tf.translation.x + flat_forward.x * 2.5,
+        0.0,
+        player_tf.translation.z + flat_forward.z * 2.5,
+    );
+
+    inventory.torches -= 1;
+
+    commands.spawn((
+        Transform::from_translation(spawn_pos),
+        GlobalTransform::default(),
+        Visibility::default(),
+        StandingTorch { warm_radius: 4.0 },
+        RigidBody::Static,
+        Collider::cylinder(0.15, 1.2),
+    ))
+    .with_children(|parent| {
+        parent.spawn((
+            WorldAssetRoot(asset_server.load("models/torch.glb#Scene0")),
+            Transform::from_xyz(0.0, -0.5, 0.0)
+        ));
+
+        parent.spawn((
+            PointLight {
+                color: Color::srgb(1.0, 0.72, 0.32),
+                intensity: 22_000.0,
+                range: 14.0,
+                shadow_maps_enabled: true,
+                ..default()
+            },
+            Transform::from_xyz(0.0, 1.35, 0.0),
+        ));
+    });
 }

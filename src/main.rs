@@ -7,7 +7,7 @@ use scene::ScenePlugin;
 mod ui;
 use ui::UIPlugin;
 
-use crate::{scene::Campfire, ui::UpgradeMenuState};
+use crate::{scene::{Campfire, StandingTorch}, ui::UpgradeMenuState};
 
 #[derive(Component)]
 struct Player {
@@ -19,6 +19,7 @@ struct Player {
 #[derive(Resource, Default)]
 struct Inventory {
     wood: u32,
+    torches: u32,
 }
 
 #[derive(Component)]
@@ -322,27 +323,29 @@ fn relight_torch_at_campfire(
 fn update_warmth(
     time: Res<Time>,
     mut warmth: ResMut<PlayerWarmth>,
-    player_query: Query<&Transform, With<Player>>,
-    campfire_query: Query<(&Transform, &Campfire)>,
-    torch_query: Query<&Torch>,
-) {
-    let Ok(player_tf) = player_query.single() else { return; };
-    let dt = time.delta_secs();
-    let near_fire = campfire_query.iter().any(| (fire_tf, campfire) | {
-        player_tf.translation.distance(fire_tf.translation) < campfire.warm_radius
-    });
+        player_query: Query<&Transform, With<Player>>,
+        fire_query: Query<(&Transform, Option<&Campfire>, Option<&StandingTorch>), Or<(With<Campfire>, With<StandingTorch>)>>,
+        torch_query: Query<&Torch>,
+    ) {
+        let Ok(player_tf) = player_query.single() else { return; };
+        let dt = time.delta_secs();
+        let near_fire = fire_query.iter().any(|(fire_tf, campfire, torch)| {
+            let radius = campfire.map_or(3.0, |c| c.warm_radius);
+            player_tf.translation.distance(fire_tf.translation) < radius
+        });
 
-    let torch_lit = torch_query.iter().any(|torch| torch.is_lit);
+        let torch_lit = torch_query.iter().any(|torch| torch.is_lit);
 
-    if near_fire {
-        warmth.current = (warmth.current + 2.0 * dt).min(warmth.max);
-    } else if torch_lit {
-        warmth.current = (warmth.current + 2.0 * dt).max(warmth.max);
-    } else {
-        warmth.current = (warmth.current - 12.0 * dt).max(0.0);
-    }
-    
-    if warmth.current <= 0.0 {
-        info!("YOU FROZE");
+        if near_fire {
+            warmth.current = (warmth.current + 2.0 * dt).min(warmth.max);
+        } else if torch_lit {
+            warmth.current = (warmth.current + 2.0 * dt).max(warmth.max);
+        } else {
+            warmth.current = (warmth.current - 12.0 * dt).max(0.0);
+        }
+        
+        if warmth.current <= 0.0 {
+            info!("YOU FROZE");
     }
 }
+

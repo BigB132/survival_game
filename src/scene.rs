@@ -22,6 +22,11 @@ pub struct Campfire {
 }
 
 #[derive(Component)]
+pub struct StandingTorch {
+    pub warm_radius: f32,
+}
+
+#[derive(Component)]
 pub struct FlameParticle {
     lifetime: f32,
     max_lifetime: f32,
@@ -39,6 +44,8 @@ pub struct FlameAssets {
 
 #[derive(Component)]
 pub struct WoodLog;
+
+
 
 pub struct ScenePlugin;
 
@@ -375,6 +382,7 @@ fn spawn_flame_particles(
     mut assets: ResMut<FlameAssets>,
     campfire_query: Query<&GlobalTransform, With<Campfire>>,
     torch_query: Query<(&GlobalTransform, &Torch)>,
+    standing_torch_query: Query<&GlobalTransform, With<StandingTorch>>,
 ) {
     assets.spawn_timer.tick(time.delta());
     if !assets.spawn_timer.just_finished() { return; };
@@ -388,6 +396,11 @@ fn spawn_flame_particles(
         if !torch.is_lit { continue; }
 
         let base_pos = torch_tf.translation() + Vec3::new(0.0, -0.25, 0.0);
+        spawn_single_particle(&mut commands, &assets, base_pos, 0.06, 0.07, 0.75);
+    }
+
+    for standing_torch_tf in &standing_torch_query {
+        let base_pos = standing_torch_tf.translation() + Vec3::new(0.0, 0.75, 0.0);
         spawn_single_particle(&mut commands, &assets, base_pos, 0.06, 0.07, 0.75);
     }
 }
