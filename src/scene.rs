@@ -4,7 +4,7 @@ use avian3d::prelude::*;
 use bevy::{ecs::{relationship::Relationship}, prelude::*, window::{CursorGrabMode, CursorOptions, PrimaryWindow}};
 use rand::{random_bool, random_range};
 
-use crate::{Axe, Inventory, Player, Torch, ui::UpgradeMenuState};
+use crate::{Axe, Inventory, Player, Torch, inventory::ItemId::Wood, ui::UpgradeMenuState};
 
 #[derive(Component)]
 pub struct Tree {
@@ -302,7 +302,7 @@ fn pickup_wood_logs(
     
     for (log_entity, log_tf) in &log_query {
         if player_tf.translation.distance(log_tf.translation) < 4.0 {
-            inventory.wood += 1;
+            inventory.add(Wood, 1);
             commands.entity(log_entity).despawn();
         }
     }

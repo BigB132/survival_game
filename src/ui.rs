@@ -1,17 +1,10 @@
 use avian3d::{collision::collider::Collider, dynamics::rigid_body::RigidBody};
-use bevy::{log::tracing_subscriber::filter::combinator, prelude::*, ui_widgets::Button, window::{CursorOptions, PrimaryWindow}};
+use bevy::{prelude::*, ui_widgets::Button, window::{CursorOptions, PrimaryWindow}};
 
-use crate::{Inventory, Player, PlayerWarmth, Torch, scene::{Campfire, StandingTorch}};
-
-#[derive(Component)]
-pub struct WoodCountText;
+use crate::{Inventory, Player, PlayerWarmth, Torch, inventory::ItemId::{TorchItem, Wood}, scene::{Campfire, StandingTorch}};
 
 #[derive(Component)]
 pub struct CraftTorchButton;
-
-#[derive(Component)]
-pub struct TorchCountText;
-
 
 #[derive(Component)]
 pub struct TorchBarFill;
@@ -27,7 +20,6 @@ impl Plugin for UIPlugin {
             .add_systems(Startup, setup_ui)
             .init_resource::<UpgradeMenuState>()
             .add_systems(Update, (
-                update_wood_ui,
                 update_status_bars,
                 toggle_upgrade_menu,
                 handle_upgrade_button,
@@ -90,28 +82,6 @@ fn setup_ui (
         }
     )
     .with_children(|root| {
-        // WODD COUNTER
-        root.spawn((
-            Node {
-                padding: UiRect::axes(Val::Px(14.0),Val::Px(8.0)),
-                border_radius: BorderRadius::all(Val::Px(8.0)),
-                align_items: AlignItems::Center,
-                align_self: AlignSelf::FlexStart,
-                ..default()
-            },
-            BackgroundColor(Color::srgba(0.08, 0.08, 0.08, 0.7)),
-        ))
-        .with_children(|parent| {
-            parent.spawn((
-                Text::new("Wood: 0"),
-                TextFont {
-                    font_size: FontSize::Px(20.0),
-                    ..default()
-                },
-                TextColor(Color::srgb(0.95, 0.92, 0.85)),
-                WoodCountText,
-            ));
-        });
 
         // TORCH DURATION BAR
         root.spawn((
@@ -266,16 +236,6 @@ fn setup_ui (
 
 }
 
-fn update_wood_ui(
-    inventory: ResMut<Inventory>,
-    mut text_query: Query<&mut Text, With<WoodCountText>>
-) {
-    if !inventory.is_changed() { return; };
-    if let Ok(mut text) = text_query.single_mut() {
-        **text = format!("Wood: {}", inventory.wood);
-    }
-}
-
 fn update_status_bars(
     warmth: Res<PlayerWarmth>,
     torch_query: Query<&Torch>,
@@ -359,13 +319,13 @@ fn handle_upgrade_button(
                 bg_color.0 = Color::srgb(0.28, 0.22, 0.16);
             }
             Interaction::Pressed => {
-                if inventory.wood < cost {
+                if inventory.count(Wood) < cost {
                     info!("Not enough wood!");
                     bg_color.0 = Color::srgb(0.55, 0.18, 0.18);
                     continue;
                 }
 
-                inventory.wood -= cost;
+                inventory.remove(Wood, cost);
                 menu_state.torch_level = current_level + 1;
 
                 for (mut torch, mut light) in &mut torch_query {
@@ -406,14 +366,14 @@ fn handle_craft_lantern_button(
                 bg_color.0 = Color::srgb(0.28, 0.22, 0.16);
             }
             Interaction::Pressed => {
-                if inventory.wood < cost {
+                if inventory.count(Wood) < cost {
                     info!("Insufficent wood");
                     bg_color.0 = Color::srgb(0.55, 0.18, 0.18);
                     continue;
                 }
 
-                inventory.wood -= cost;
-                inventory.torches += 1;
+                inventory.remove(Wood, cost);
+                inventory.add(TorchItem, 1);
                 bg_color.0 = Color::srgb(0.25, 0.5, 0.28);
             }
         }
@@ -430,7 +390,7 @@ fn place_lantern(
 ) {
     if menu_state.open || !keys.just_pressed(KeyCode::KeyB) { return; };
 
-    if inventory.torches == 0 {
+    if inventory.count(TorchItem) == 0 {
         info!("No torches!");
         return;
     } 
@@ -445,7 +405,7 @@ fn place_lantern(
         player_tf.translation.z + flat_forward.z * 2.5,
     );
 
-    inventory.torches -= 1;
+    inventory.remove(TorchItem, 1);
 
     commands.spawn((
         Transform::from_translation(spawn_pos),

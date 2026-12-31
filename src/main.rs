@@ -7,19 +7,16 @@ use scene::ScenePlugin;
 mod ui;
 use ui::UIPlugin;
 
-use crate::{scene::{Campfire, StandingTorch}, ui::UpgradeMenuState};
+mod inventory;
+use inventory::InventoryPlugin;
+
+use crate::{inventory::Inventory, scene::{Campfire, StandingTorch}, ui::UpgradeMenuState};
 
 #[derive(Component)]
 struct Player {
     yaw: f32,
     pitch: f32,
     speed: f32,
-}
-
-#[derive(Resource, Default)]
-struct Inventory {
-    wood: u32,
-    torches: u32,
 }
 
 #[derive(Component)]
@@ -58,6 +55,7 @@ fn main() {
         .add_plugins((
             ScenePlugin,
             UIPlugin,
+            InventoryPlugin,
         ))
         .add_systems(Startup, (setup_scene, grab_cursor))
         .add_systems(Update, (
@@ -342,7 +340,7 @@ fn update_warmth(
             warmth.current = (warmth.current + 2.0 * dt).max(warmth.max);
         } else {
             warmth.current = (warmth.current - 12.0 * dt).max(0.0);
-        }
+        } 
         
         if warmth.current <= 0.0 {
             info!("YOU FROZE");
