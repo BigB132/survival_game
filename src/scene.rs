@@ -4,7 +4,7 @@ use avian3d::prelude::*;
 use bevy::{ecs::{relationship::Relationship}, prelude::*, window::{CursorGrabMode, CursorOptions, PrimaryWindow}};
 use rand::{random_bool, random_range};
 
-use crate::{Axe, Inventory, Player, Torch, inventory::ItemId::Wood, ui::UpgradeMenuState};
+use crate::{Axe, Inventory, Player, Torch, inventory::{self, ItemId::{Stone, Wood}}, ui::UpgradeMenuState};
 
 #[derive(Component)]
 pub struct Tree {
@@ -14,6 +14,24 @@ pub struct Tree {
 #[derive(Component)]
 pub struct FallingTree {
     pub timer: Timer,
+}
+
+#[derive(Component)]
+pub struct Rock {
+    hp: f32,
+}
+
+#[derive(Component)]
+pub struct RockHitShake {
+    timer: Timer,
+    base_scale: Vec3,
+}
+
+#[derive(Component)]
+pub struct RockParticle {
+    lifetime: f32,
+    max_lifetime: f32,
+    velocity: Vec3,
 }
 
 #[derive(Component)]
@@ -54,6 +72,7 @@ impl Plugin for ScenePlugin {
         app.add_systems(Startup, (
             setup_scene,
             spawn_forest,
+            spawn_rocks,
             spawn_campfire,
             setup_flame_assets,
         ))
@@ -66,6 +85,8 @@ impl Plugin for ScenePlugin {
         .add_systems(Update, (
             make_sure_wood_doesnt_roll_away,
             pickup_wood_logs,
+            animate_rock_shake,
+            update_rock_particles,
         ));
     }
 }
@@ -138,7 +159,7 @@ fn spawn_tree(
     ))
     .with_children(|parent| {
         parent.spawn((
-            Collider::cylinder(0.2, 4.0),
+            Collider::cylinder(0.2, 4.0),   
             Transform::from_xyz(0.0, 2.0, 0.0)
         ));
         parent.spawn((
@@ -148,6 +169,37 @@ fn spawn_tree(
     });
 }
 
+fn spawn_rocks(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+) {
+    for _ in 0..18 {
+        let angle = random_range(0.0..std::f32::consts::TAU);
+        let dist = random_range(8.0..38.0);
+        let x = angle.cos() * dist;
+        let z = angle.sin() * dist;
+        let scale = random_range(0.6..1.3);
+
+        commands.spawn((
+            Transform::from_xyz(x, 0.0, z).with_rotation(Quat::from_rotation_y(random_range(0.0..3.14))),
+            GlobalTransform::default(),
+            Visibility::default(),
+            Rock { hp: 100.0 },
+            RigidBody::Static,
+        ))
+        .with_children(|parent| {
+            parent.spawn((
+                Collider::sphere(1.0 * scale),
+                Transform::from_xyz(0.0, 0.45 * scale, 0.0),
+            ));
+            parent.spawn((
+                WorldAssetRoot(asset_server.load("models/rock.glb#Scene0")),
+                Transform::from_xyz(0.0, 0.1 * scale, 0.0).with_scale(Vec3::splat(scale * 0.03))
+            ));
+        });
+    }
+}
+
 fn chop_tree(
     mut commands: Commands,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -155,11 +207,14 @@ fn chop_tree(
     player_query: Query<(Entity, &GlobalTransform), With<Player>>,
     parent_query: Query<&ChildOf>,
     mut tree_query: Query<(Entity, &mut Tree, &GlobalTransform, &mut LinearVelocity, &mut AngularVelocity), Without<Player>>,
+    mut rock_query: Query<(Entity, &mut Rock)>,
     mut axe_query: Query<&mut Axe>,
     cursor_query: Query<&CursorOptions, With<PrimaryWindow>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     menu_state: Res<UpgradeMenuState>,
+    mut inventory: ResMut<Inventory>,
+    mut transform_query: Query<&Transform>,
 ) {
     if menu_state.open { return; }
     let Ok(cursor) = cursor_query.single() else { return; };
@@ -210,8 +265,8 @@ fn chop_tree(
                     .with_rotation(local_rot)
             ))
             .id();
-
-        commands.entity(target_entity).add_child(mark_entity);
+        
+            commands.entity(target_entity).add_child(mark_entity);
 
             if tree.hp <= 0.0 {
                 commands.entity(tree_entity).insert(RigidBody::Dynamic);
@@ -222,6 +277,47 @@ fn chop_tree(
 
                 commands.entity(target_entity).remove::<Tree>().insert(FallingTree {
                     timer: Timer::from_seconds(3.0, TimerMode::Once)
+                });
+            }
+        }
+
+        
+        if let Ok((rock_entity, mut rock)) = rock_query.get_mut(target_entity) {
+            rock.hp -= 35.0;
+
+            info!("STONE HIT");
+
+            let hit_pos = ray_origin + ray_direction * hit.distance;
+
+            let chip_mesh = meshes.add(Cuboid::new(0.12, 0.12, 0.12));
+            let chip_mat = materials.add(Color::srgb(0.48, 0.49, 0.52));
+
+            for _ in 0..5 {
+                let vel = Vec3::new(
+                    random_range(-2.5..2.5),
+                    random_range(1.5..4.0),
+                    random_range(-2.5..2.5)
+                );
+                commands.spawn((
+                    Mesh3d(chip_mesh.clone()),
+                    MeshMaterial3d(chip_mat.clone()),
+                    Transform::from_translation(hit_pos),
+                    RockParticle {
+                        lifetime: 0.0,
+                        max_lifetime: random_range(0.35..0.6),
+                        velocity: vel,
+                    }
+                ));
+            }
+            
+            if rock.hp <= 0.0 {
+                inventory.add(Stone, random_range(1..3));
+                commands.entity(rock_entity).despawn();
+            } else {
+                let hp_ratio = (rock.hp / 100.0).clamp(0.45, 1.0);
+                commands.entity(rock_entity).insert(RockHitShake {
+                    timer: Timer::from_seconds(0.18, TimerMode::Once),
+                    base_scale: Vec3::splat(hp_ratio),
                 });
             }
         }
@@ -462,5 +558,51 @@ fn update_flame_particles(
 
         let remaining = 1.0 - (particle.lifetime / particle.max_lifetime);
         transform.scale = Vec3::splat(particle.initial_scale * remaining);
+    }
+}
+
+fn animate_rock_shake(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut query: Query<(Entity, &mut Transform, &mut RockHitShake)>,
+) {
+    for (entity, mut transform, mut shake) in &mut query {
+        shake.timer.tick(time.delta());
+
+        let t = shake.timer.fraction();
+        let pulse = 1.0 + ((t * std::f32::consts::PI).sin() * 0.14);
+        transform.scale = shake.base_scale;
+
+        if shake.timer.just_finished() {
+            transform.scale = shake.base_scale;
+            commands.entity(entity).remove::<RockHitShake>();
+        }
+
+    }
+}
+
+fn update_rock_particles(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut query: Query<(Entity, &mut Transform, &mut RockParticle)>,
+) {
+    let dt = time.delta_secs();
+
+    for (entity, mut transform, mut particle) in &mut query {
+        particle.lifetime += dt;
+
+        if particle.lifetime >= particle.max_lifetime {
+            commands.entity(entity).despawn();
+            continue;
+        }
+
+        particle.velocity.y -= 9.8 * dt;
+        transform.translation += particle.velocity * dt;
+        transform.rotate_x(dt * 8.0);
+        transform.rotate_y(dt * 6.0);
+
+        let remaining = 1.0 - (particle.lifetime / particle.max_lifetime);
+        transform.scale = Vec3::splat(remaining);
+
     }
 }
