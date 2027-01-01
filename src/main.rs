@@ -10,6 +10,9 @@ use ui::UIPlugin;
 mod inventory;
 use inventory::InventoryPlugin;
 
+mod build;
+use build::BuildPlugin;
+
 use crate::{inventory::Inventory, scene::{Campfire, StandingTorch}, ui::UpgradeMenuState};
 
 #[derive(Component)]
@@ -56,6 +59,7 @@ fn main() {
             ScenePlugin,
             UIPlugin,
             InventoryPlugin,
+            BuildPlugin,
         ))
         .add_systems(Startup, (setup_scene, grab_cursor))
         .add_systems(Update, (
@@ -346,4 +350,3 @@ fn update_warmth(
             info!("YOU FROZE");
     }
 }
-

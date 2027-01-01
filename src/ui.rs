@@ -24,7 +24,7 @@ impl Plugin for UIPlugin {
                 toggle_upgrade_menu,
                 handle_upgrade_button,
                 handle_craft_lantern_button,
-                place_lantern
+                // place_lantern
             ));
     }
 }
