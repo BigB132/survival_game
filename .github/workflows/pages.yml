@@ -51,7 +51,14 @@ jobs:
           BIN_TAG=$(curl -fsSL https://api.github.com/repos/WebAssembly/binaryen/releases/latest | grep -o '"tag_name": *"[^"]*"' | head -n1 | cut -d'"' -f4)
           curl -fsSL "https://github.com/WebAssembly/binaryen/releases/download/${BIN_TAG}/binaryen-${BIN_TAG}-x86_64-linux.tar.gz" \
             | tar -xz -C /tmp
-          "/tmp/binaryen-${BIN_TAG}/bin/wasm-opt" -Oz --all-features \
+          "/tmp/binaryen-${BIN_TAG}/bin/wasm-opt" -Oz \
+            --enable-bulk-memory \
+            --enable-bulk-memory-opt \
+            --enable-nontrapping-float-to-int \
+            --enable-sign-ext \
+            --enable-mutable-globals \
+            --enable-reference-types \
+            --enable-multivalue \
             -o dist/out/survival_game_bg.wasm dist/out/survival_game_bg.wasm
 
       - name: Assemble dist
