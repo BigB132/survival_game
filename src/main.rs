@@ -1,4 +1,4 @@
-use bevy::{input::mouse::MouseMotion, prelude::*, window::{CursorGrabMode, CursorOptions, PrimaryWindow}};
+use bevy::{asset::AssetMetaCheck, input::mouse::MouseMotion, prelude::*, window::{CursorGrabMode, CursorOptions, PrimaryWindow}};
 use avian3d::prelude::*;
 
 mod scene;
@@ -54,7 +54,21 @@ impl Default for PlayerWarmth {
 
 fn main() {
     App::new()
-        .add_plugins((DefaultPlugins, PhysicsPlugins::default(), ))
+        .add_plugins((
+            DefaultPlugins
+                .set(AssetPlugin {
+                    meta_check: AssetMetaCheck::Never,
+                    ..default()
+                })
+                .set(WindowPlugin {
+                    primary_window: Some(Window {
+                        fit_canvas_to_parent: true,
+                        ..default()
+                    }),
+                    ..default()
+                }),
+            PhysicsPlugins::default(),
+        ))
         .add_plugins((
             ScenePlugin,
             UIPlugin,
@@ -170,8 +184,11 @@ fn setup_scene (
 }
 
 fn grab_cursor(
+    #[cfg_attr(target_arch = "wasm32", allow(unused_mut, unused_variables))]
     mut cursor_query: Query<&mut CursorOptions, With<PrimaryWindow>>,
 ) {
+    // Browsers block pointer lock outside a user gesture; toggle_cursor locks on first click.
+    #[cfg(not(target_arch = "wasm32"))]
     if let Ok(mut cursor) = cursor_query.single_mut() {
         cursor.visible = false;
         cursor.grab_mode = CursorGrabMode::Locked;
@@ -190,7 +207,7 @@ fn toggle_cursor(
     };
     if keys.just_pressed(KeyCode::Escape) {
         cursor.visible = true;
-        cursor.grab_mode = CursorGrabMode::None;
+        cursor.grab_mode = CursorGrabMode::None;    
     }
     if mouse.just_pressed(MouseButton::Left) && cursor.grab_mode == CursorGrabMode::None {
         cursor.visible = false;

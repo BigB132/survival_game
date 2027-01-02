@@ -1,0 +1,78 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: ["master"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build WASM (wasm-release)
+        run: cargo build --profile wasm-release --target wasm32-unknown-unknown --locked
+
+      - name: Install matching wasm-bindgen CLI
+        run: |
+          WB_VERSION=$(awk '/^name = "wasm-bindgen"$/{getline; sub(/version = "/,""); sub(/"/,""); print; exit}' Cargo.lock)
+          echo "Using wasm-bindgen $WB_VERSION"
+          URL="https://github.com/rustwasm/wasm-bindgen/releases/download/${WB_VERSION}/wasm-bindgen-${WB_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSL "$URL" | tar -xz --strip-components=1 -C /usr/local/bin "wasm-bindgen-${WB_VERSION}-x86_64-unknown-linux-musl/wasm-bindgen" \
+            || cargo install --locked wasm-bindgen-cli --version "$WB_VERSION"
+
+      - name: Run wasm-bindgen
+        run: |
+          mkdir -p dist/out
+          wasm-bindgen --target web --out-dir dist/out --no-typescript \
+            target/wasm32-unknown-unknown/wasm-release/survival_game.wasm
+
+      - name: Optimize WASM with wasm-opt
+        run: |
+          BIN_TAG=$(curl -fsSL https://api.github.com/repos/WebAssembly/binaryen/releases/latest | grep -o '"tag_name": *"[^"]*"' | head -n1 | cut -d'"' -f4)
+          curl -fsSL "https://github.com/WebAssembly/binaryen/releases/download/${BIN_TAG}/binaryen-${BIN_TAG}-x86_64-linux.tar.gz" \
+            | tar -xz -C /tmp
+          "/tmp/binaryen-${BIN_TAG}/bin/wasm-opt" -Oz --all-features \
+            -o dist/out/survival_game_bg.wasm dist/out/survival_game_bg.wasm
+
+      - name: Assemble dist
+        run: |
+          cp index.html dist/
+          cp -r assets dist/
+          rm -f dist/assets/textures/wood_displace.jpg dist/assets/textures/wood_roughness_imperfection.jpg
+          du -sh dist dist/out/* dist/assets
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
