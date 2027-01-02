@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use bevy::prelude::*;
+use crate::build::GameMode;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ItemId {
@@ -66,6 +67,9 @@ pub struct HotbarCountText {
     pub item: ItemId,
 }
 
+#[derive(Component)]
+pub struct NormalHotbarRoot;
+
 pub struct InventoryPlugin;
 
 impl Plugin for InventoryPlugin {
@@ -74,6 +78,7 @@ impl Plugin for InventoryPlugin {
             .add_systems(Update, (
                 select_hotbar_slot,
                 update_hotbar_ui,
+                toggle_hotbar,
             ));
     }
 }
@@ -92,6 +97,7 @@ fn setup_hotbar_ui(
             ..default()
         },
         Pickable::IGNORE,
+        NormalHotbarRoot,
     ))
     .with_children(|root| {
         root.spawn((
@@ -161,8 +167,11 @@ fn setup_hotbar_ui(
 
 fn select_hotbar_slot(
     keys: Res<ButtonInput<KeyCode>>,
+    mode: Res<GameMode>,
     mut inventory: ResMut<Inventory>,
 ) {
+    if *mode == GameMode::Build { return; };
+
     if keys.just_pressed(KeyCode::Digit1) {
         inventory.selected_slot = 0;
     } else if keys.just_pressed(KeyCode::Digit2) {
@@ -189,5 +198,23 @@ fn update_hotbar_ui(
 
     for (count_text, mut text) in &mut text_query {
         **text = format!("{}", inventory.count(count_text.item));
+    }
+}
+
+fn toggle_hotbar(
+    mode: Res<GameMode>,
+    mut query: Query<(&mut Node, &mut Visibility), With<NormalHotbarRoot>>,
+) {
+    let show = *mode == GameMode::Play;
+    let target_display = if show { Display::Flex } else { Display::None };
+    let target_vis = if show { Visibility::Visible } else { Visibility::Hidden };
+
+    for (mut node, mut vis) in &mut query {
+        if node.display != target_display {
+            node.display = target_display;
+        }
+        if *vis != target_vis {
+            *vis = target_vis;
+        }
     }
 }

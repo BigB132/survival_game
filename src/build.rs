@@ -1,7 +1,9 @@
 use avian3d::prelude::*;
-use bevy::{image::{ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor}, prelude::*, window::{CursorGrabMode, CursorOptions, PrimaryWindow}};
+use bevy::{image::{ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor}, pbr::LightProbePlugin, prelude::*, window::{CursorGrabMode, CursorOptions, PrimaryWindow}};
 use bevy::math::Affine2;
 use bevy::mesh::VertexAttributeValues;
+use bevy::camera::RenderTarget;
+use bevy::render::render_resource::{Extent3d, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages};
 
 use crate::{Player, build, inventory::{Inventory, ItemId}, ui::UpgradeMenuState};
 
@@ -110,6 +112,23 @@ pub struct BuildingTexture {
 #[derive(Component)]
 pub struct NeedsBuildingTexture;
 
+#[derive(Component)]
+pub struct BuildHotbarRoot;
+
+#[derive(Component)]
+pub struct BuildHotbarSlot {
+    pub piece: BuildPiece,
+}
+
+#[derive(Component)]
+pub struct BuildHotbarCostText {
+    pub piece: BuildPiece,
+}
+
+#[derive(Component)]
+pub struct BuildPreviewModel {
+    pub piece: BuildPiece,
+}
 
 pub struct BuildPlugin;
 
@@ -121,6 +140,7 @@ impl Plugin for BuildPlugin {
             .add_systems(Startup, (
                 setup_build_ghost,
                 setup_building_texture,
+                setup_hotbar_ui,
             ))
             .add_systems(Update, (
                 toggle_build_mode,
@@ -129,6 +149,8 @@ impl Plugin for BuildPlugin {
                 update_build_ghost_color,
                 place_build_piece,
                 apply_texture,
+                update_hotbar,
+                rotate_preview_models,
             ));
     }
 }
@@ -188,6 +210,164 @@ fn setup_building_texture(
     });
     commands.insert_resource(BuildingTexture { material: mat });
 }
+
+fn setup_hotbar_ui(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    let mut preview_handles: Vec<(BuildPiece, Handle<Image>)> = Vec::new();
+
+    for (index, piece) in BuildPiece::ALL.iter().enumerate() {
+        let size = Extent3d {
+            width: 128,
+            height: 128,
+            depth_or_array_layers: 1,
+        };
+        let mut image = Image {
+            texture_descriptor: TextureDescriptor {
+                label: None,
+                size,
+                dimension: TextureDimension::D2,
+                format: TextureFormat::Bgra8UnormSrgb,
+                mip_level_count: 1,
+                sample_count: 1,
+                usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST | TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            },
+            ..default()
+        };
+
+        image.resize(size);
+        let image_handle = images.add(image);
+        preview_handles.push((*piece, image_handle.clone()));
+
+        let base = Vec3::new(index as f32 * 15.0, -500.0, 0.0);
+
+        let (cam_offset, look_target) = match piece {
+            BuildPiece::Floor => (Vec3::new(3.2, 2.8, 3.2), Vec3::new(0.0, 0.2, 0.0)),
+            _ => (Vec3::new(3.6, 2.6, 3.6), Vec3::new(0.0, 1.4, 0.0))
+        };
+
+        commands.spawn((
+            WorldAssetRoot(asset_server.load(piece.model_path())),
+            Transform::from_translation(base),
+            NeedsBuildingTexture,
+            BuildPreviewModel { piece: *piece },
+        ));
+
+        commands.spawn((
+            PointLight {
+                intensity: 300_000.0,
+                range: 14.0,
+                shadow_maps_enabled: false,
+                ..default()
+            },
+            Transform::from_translation(base + Vec3::new(2.5, 4.0, 3.0)),
+        ));
+
+        commands.spawn((
+            Camera3d::default(),
+            Camera {
+                order: -(index as isize) -1,
+                clear_color: ClearColorConfig::Custom(Color::NONE),
+                ..default()
+            },
+            RenderTarget::Image(image_handle.into()),
+            Transform::from_translation(base + cam_offset).looking_at(base + look_target, Vec3::Y),
+        ));
+    }
+
+    commands.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            bottom: Val::Px(22.0),
+            width: Val::Percent(100.0),
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(6.0),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            ..default()
+        },
+        Visibility::Hidden,
+        Pickable::IGNORE,
+        BuildHotbarRoot,
+    ))
+    .with_children(|root| {
+        root.spawn((
+            Node {
+                flex_direction: FlexDirection::Row,
+                column_gap: Val::Px(8.0),
+                padding: UiRect::all(Val::Px(8.0)),
+                border_radius: BorderRadius::all(Val::Px(10.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.06, 0.06, 0.06, 0.78)),
+        ))
+        .with_children(|bar| {
+            for (index, (piece, image_handle)) in preview_handles.into_iter().enumerate() {
+                let (wood, stone) = piece.cost();
+                let cost_label = if stone > 0 {
+                    format!("{}W {}S", wood, stone)
+                } else {
+                    format!("{}W", wood)
+                };
+
+                bar.spawn((
+                    Node {
+                        width: Val::Px(64.0),
+                        height: Val::Px(64.0),
+                        flex_direction: FlexDirection::Column,
+                        justify_content: JustifyContent::SpaceBetween,
+                        align_items: AlignItems::Center,
+                        padding: UiRect::all(Val::Px(6.0)),
+                        border: UiRect::all(Val::Px(2.0)),
+                        border_radius: BorderRadius::all(Val::Px(8.0)),
+                        ..default()
+                    },
+                    BorderColor::all(if index == 0 {
+                        Color::srgb(1.0, 0.8, 0.35)
+                    } else {
+                        Color::srgba(1.0, 1.0, 1.0, 0.12)
+                    }),
+                    BackgroundColor(Color::srgba(0.14, 0.14, 0.14, 0.88)),
+                    BuildHotbarSlot { piece },
+                ))
+                .with_children(|slot| {
+                    slot.spawn((
+                        Text::new(format!("{}", index +1)),
+                        TextFont {
+                            font_size: FontSize::Px(11.0),
+                            ..default()
+                        },
+                        TextColor(Color::srgba(0.85, 0.85, 0.85, 0.55)),
+                    ));
+
+                    slot.spawn((
+                        Node {
+                            width: Val::Px(24.0),
+                            height: Val::Px(24.0),
+                            border_radius: BorderRadius::all(Val::Px(4.0)),
+                            ..default()
+                        },
+                        ImageNode::new(image_handle),
+                    ));
+
+                    slot.spawn((
+                        Text::new(cost_label),
+                        TextFont {
+                            font_size: FontSize::Px(11.0),
+                            ..default()
+                        },
+                        TextColor(Color::srgb(0.95, 0.92, 0.85)),
+                        BuildHotbarCostText { piece },
+                    ));
+                });
+            }
+        });
+    });
+}
+
 
 fn toggle_build_mode(
     keys: Res<ButtonInput<KeyCode>>,
@@ -383,7 +563,7 @@ fn create_piece_collider_transform(piece: BuildPiece) -> Transform {
 fn apply_texture(
     mut commands: Commands,
     tex: Res<BuildingTexture>,
-    structures: Query<Entity, (With<BuiltStructure>, With<NeedsBuildingTexture>)>,
+    structures: Query<Entity, With<NeedsBuildingTexture>>,
     children_query: Query<&Children>,
     mut mat_query: Query<&mut MeshMaterial3d<StandardMaterial>>,
     mesh_query: Query<&Mesh3d>,
@@ -444,4 +624,56 @@ fn apply_box_projection_uvs(
         .collect();
 
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
+}
+
+fn update_hotbar(
+    mode: Res<GameMode>,
+    build_state: Res<BuildState>,
+    inventory: Res<Inventory>,
+    mut root_query: Query<&mut Visibility, With<BuildHotbarRoot>>,
+    mut slot_query: Query<(&BuildHotbarSlot, &mut BorderColor)>,
+    mut cost_query: Query<(&BuildHotbarCostText, &mut TextColor)>,
+) {
+    if !mode.is_changed() && !build_state.is_changed() && !inventory.is_changed() { return; };
+    if let Ok(mut vis) = root_query.single_mut() {
+        *vis = if *mode == GameMode::Build {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden  
+        };
+    }
+
+    for (slot, mut border) in &mut slot_query {
+        *border = BorderColor::all(if slot.piece == build_state.selected {
+            Color::srgb(1.0, 0.8, 0.35)
+        } else {
+            Color::srgba(1.0, 1.0, 1.0, 0.12)
+        });
+    }
+
+    for (cost_text, mut color) in &mut cost_query {
+        let (wood, stone) = cost_text.piece.cost();
+        let can_afford = inventory.count(ItemId::Wood) >= wood && inventory.count(ItemId::Stone) >= stone;
+
+        color.0 = if can_afford {
+            Color::srgb(0.75, 0.95, 0.72)
+        } else {
+            Color::srgb(0.95, 0.4, 0.4)
+        };
+    }
+}
+
+fn rotate_preview_models(
+    mode: Res<GameMode>,
+    build_state: Res<BuildState>,
+    time: Res<Time>,
+    mut query: Query<(&BuildPreviewModel, &mut Transform)>,
+) {
+    if *mode != GameMode::Build { return; };
+
+    for (preview, mut tf) in &mut query {
+        if preview.piece == build_state.selected {
+            tf.rotate_y(time.delta_secs() * 0.9);
+        }
+    }
 }
